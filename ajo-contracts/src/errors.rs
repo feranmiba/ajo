@@ -22,4 +22,6 @@ pub enum ContractError {
     CircleCompleted = 16,
     CircleCancelled = 17,
     AlreadyRefunded = 18,
+    DeadlinePassed = 19,
+    DeadlineOverflow = 20,
 }
