@@ -150,6 +150,14 @@ impl AjoContract {
             return Err(ContractError::NotMember);
         }
 
+        let deadline = circle
+            .round_start_time
+            .checked_add(circle.period_secs)
+            .ok_or(ContractError::DeadlineOverflow)?;
+        if env.ledger().timestamp() > deadline {
+            return Err(ContractError::DeadlinePassed);
+        }
+
         let round_id = circle.current_round;
         if is_member_paid(&env, circle_id, round_id, &member) {
             return Err(ContractError::AlreadyPaid);
@@ -246,7 +254,10 @@ impl AjoContract {
         }
 
         let current_time = env.ledger().timestamp();
-        let deadline = circle.round_start_time + circle.period_secs;
+        let deadline = circle
+            .round_start_time
+            .checked_add(circle.period_secs)
+            .ok_or(ContractError::DeadlineOverflow)?;
         if current_time <= deadline {
             return Err(ContractError::DeadlineNotPassed);
         }
