@@ -2,8 +2,9 @@
 
 use crate::{errors::ContractError, types::CircleStatus, AjoContract, AjoContractClient};
 use soroban_sdk::{
-    testutils::{Address as _, Ledger},
-    token, Address, Env,
+    symbol_short,
+    testutils::{Address as _, Events, Ledger},
+    token, Address, Env, IntoVal, Vec,
 };
 
 fn create_token_contract<'a>(
@@ -83,7 +84,7 @@ fn test_cannot_join_after_start() {
 
     let circle_id = client.create_circle(&admin, &token_address, &50_000_000, &86400, &3);
     client.join(&circle_id, &member1);
-    client.start(&circle_id);
+    client.start(&circle_id, &false);
 
     // Attempting to join after circle is Active must fail
     let res = client.try_join(&circle_id, &outsider);
@@ -104,7 +105,7 @@ fn test_non_member_cannot_contribute() {
     let client = AjoContractClient::new(&env, &contract_id);
 
     let circle_id = client.create_circle(&admin, &token_address, &50_000_000, &86400, &2);
-    client.start(&circle_id);
+    client.start(&circle_id, &false);
 
     token_admin_client.mint(&outsider, &100_000_000);
 
@@ -128,7 +129,7 @@ fn test_cannot_double_contribute() {
 
     let circle_id = client.create_circle(&admin, &token_address, &50_000_000, &86400, &2);
     client.join(&circle_id, &member1);
-    client.start(&circle_id);
+    client.start(&circle_id, &false);
 
     token_admin_client.mint(&admin, &100_000_000);
 
@@ -180,7 +181,7 @@ fn test_admin_cannot_move_funds_arbitrarily() {
 
     let circle_id = client.create_circle(&admin, &token_address, &50_000_000, &86400, &2);
     client.join(&circle_id, &member1);
-    client.start(&circle_id);
+    client.start(&circle_id, &false);
 
     token_admin_client.mint(&admin, &50_000_000);
     client.contribute(&circle_id, &admin);
@@ -221,7 +222,7 @@ fn test_full_circle_lifecycle() {
     token_admin_client.mint(&member1, &100_000_000);
 
     // Start circle
-    client.start(&circle_id);
+    client.start(&circle_id, &false);
     let circle = client.get_circle(&circle_id);
     assert_eq!(circle.status, CircleStatus::Active);
 
@@ -334,7 +335,7 @@ fn test_start_activates_circle_and_preserves_join_order() {
     client.join(&circle_id, &member2);
 
     assert_eq!(client.get_circle(&circle_id).status, CircleStatus::Created);
-    client.start(&circle_id);
+    client.start(&circle_id, &false);
 
     let circle = client.get_circle(&circle_id);
     assert_eq!(circle.status, CircleStatus::Active);
@@ -346,7 +347,7 @@ fn test_start_activates_circle_and_preserves_join_order() {
     assert_eq!(circle.payout_order.get(2), Some(member2));
 
     assert_eq!(
-        client.try_start(&circle_id),
+        client.try_start(&circle_id, &false),
         Err(Ok(ContractError::AlreadyStarted))
     );
     assert_eq!(client.get_circle(&circle_id), circle);
@@ -390,7 +391,7 @@ fn test_contribute_requires_member_authorization() {
 
     let circle_id = client.create_circle(&admin, &token_address, &amount, &60, &2);
     client.join(&circle_id, &member);
-    client.start(&circle_id);
+    client.start(&circle_id, &false);
     token_admin_client.mint(&member, &amount);
 
     // Disable the authorization mocks used for fixture setup.
@@ -436,7 +437,7 @@ fn test_contribution_rejects_invalid_configured_amount_and_insufficient_balance(
     let amount = 50_000_000;
     let circle_id = client.create_circle(&admin, &token_address, &amount, &60, &2);
     client.join(&circle_id, &member);
-    client.start(&circle_id);
+    client.start(&circle_id, &false);
 
     // A member cannot contribute without enough SAC tokens.
     assert!(client.try_contribute(&circle_id, &member).is_err());
@@ -475,7 +476,7 @@ fn test_nonmember_contribution_does_not_move_tokens_or_change_round() {
     let amount = 75_000_000;
 
     let circle_id = client.create_circle(&admin, &token_address, &amount, &60, &2);
-    client.start(&circle_id);
+    client.start(&circle_id, &false);
     token_admin_client.mint(&outsider, &amount);
 
     assert_eq!(
@@ -505,7 +506,7 @@ fn test_contribute_rejects_completed_circle_without_moving_funds() {
 
     let circle_id = client.create_circle(&admin, &token_address, &amount, &60, &2);
     client.join(&circle_id, &member);
-    client.start(&circle_id);
+    client.start(&circle_id, &false);
     token_admin_client.mint(&admin, &(amount * 2));
     token_admin_client.mint(&member, &(amount * 2));
 
@@ -547,7 +548,7 @@ fn test_payout_requires_full_pot_and_transfers_exact_sac_balances() {
     let target_pot = amount * 2;
     let circle_id = client.create_circle(&admin, &token_address, &amount, &60, &2);
     client.join(&circle_id, &member);
-    client.start(&circle_id);
+    client.start(&circle_id, &false);
     token_admin_client.mint(&admin, &(amount * 2));
     token_admin_client.mint(&member, &(amount * 2));
 
@@ -606,7 +607,7 @@ fn test_payout_rejects_overcollected_round_instead_of_transferring_partial_pot()
     let amount = 50_000_000;
     let circle_id = client.create_circle(&admin, &token_address, &amount, &60, &2);
     client.join(&circle_id, &member);
-    client.start(&circle_id);
+    client.start(&circle_id, &false);
 
     // Overcollection is not possible through the normal contribute API.
     // Inject inconsistent storage directly to verify the exact-equality guard.
@@ -645,7 +646,7 @@ fn test_refund_before_deadline_fails() {
     let period_secs = 3600;
     let circle_id = client.create_circle(&admin, &token_address, &50_000_000, &period_secs, &2);
     client.join(&circle_id, &member1);
-    client.start(&circle_id);
+    client.start(&circle_id, &false);
 
     token_admin_client.mint(&admin, &100_000_000);
     client.contribute(&circle_id, &admin);
@@ -671,7 +672,7 @@ fn test_refund_for_non_contributor_fails() {
     let period_secs = 3600;
     let circle_id = client.create_circle(&admin, &token_address, &50_000_000, &period_secs, &2);
     client.join(&circle_id, &member1);
-    client.start(&circle_id);
+    client.start(&circle_id, &false);
 
     let start_time = env.ledger().timestamp();
     env.ledger().set_timestamp(start_time + period_secs + 10);
@@ -705,7 +706,7 @@ fn test_refund_flow_multi_members_and_no_double_refund() {
     token_admin_client.mint(&member1, &100_000_000);
     token_admin_client.mint(&member2, &100_000_000);
 
-    client.start(&circle_id);
+    client.start(&circle_id, &false);
 
     // admin and member1 contribute; member2 defaults
     client.contribute(&circle_id, &admin);
@@ -795,4 +796,166 @@ fn test_storage_helpers_extend_ttl_on_access() {
         crate::storage::set_member_refunded(&env, 1, 0, &member);
         assert!(crate::storage::is_member_refunded(&env, 1, 0, &member));
     });
+}
+
+fn seed_prng(env: &Env, seed: u8) {
+    env.host().set_base_prng_seed([seed; 32]).unwrap();
+}
+
+fn setup_full_circle(
+    env: &Env,
+    member_count: u32,
+) -> (AjoContractClient<'static>, u64, Vec<Address>, Address) {
+    let admin = Address::generate(env);
+    let token_admin = Address::generate(env);
+    let (token_address, _, _) = create_token_contract(env, &token_admin);
+    let contract_id = env.register_contract(None, AjoContract);
+    let client = AjoContractClient::new(env, &contract_id);
+
+    let circle_id = client.create_circle(&admin, &token_address, &100, &60, &member_count);
+    for _ in 1..member_count {
+        client.join(&circle_id, &Address::generate(env));
+    }
+    let members = client.get_circle(&circle_id).members;
+    (client, circle_id, members, token_address)
+}
+
+fn assert_is_permutation(order: &Vec<Address>, members: &Vec<Address>) {
+    assert_eq!(order.len(), members.len());
+    for m in members.iter() {
+        let count = order.iter().filter(|o| *o == m).count();
+        assert_eq!(
+            count, 1,
+            "each member must appear exactly once in payout_order"
+        );
+    }
+}
+
+#[test]
+fn test_start_with_shuffle_produces_permutation_without_duplicates() {
+    let env = Env::default();
+    env.mock_all_auths();
+    seed_prng(&env, 7u8);
+
+    let (client, circle_id, members, _) = setup_full_circle(&env, 8);
+    client.start(&circle_id, &true);
+
+    let circle = client.get_circle(&circle_id);
+    assert_eq!(circle.status, CircleStatus::Active);
+    assert_eq!(
+        circle.members, members,
+        "members list itself must not be reordered"
+    );
+    assert_is_permutation(&circle.payout_order, &members);
+}
+
+#[test]
+fn test_start_with_shuffle_changes_order_for_some_seed() {
+    // With 8 members the chance a given seed yields join order is 1/40320,
+    // so across several seeds at least one must differ from join order.
+    let mut differed = false;
+    for seed in 0u8..5 {
+        let env = Env::default();
+        env.mock_all_auths();
+        seed_prng(&env, seed);
+
+        let (client, circle_id, members, _) = setup_full_circle(&env, 8);
+        client.start(&circle_id, &true);
+        let circle = client.get_circle(&circle_id);
+        assert_is_permutation(&circle.payout_order, &members);
+        if circle.payout_order != members {
+            differed = true;
+        }
+    }
+    assert!(differed, "shuffle never changed the join order");
+}
+
+#[test]
+fn test_start_without_shuffle_keeps_join_order() {
+    let env = Env::default();
+    env.mock_all_auths();
+    seed_prng(&env, 7u8);
+
+    let (client, circle_id, members, _) = setup_full_circle(&env, 8);
+    client.start(&circle_id, &false);
+    assert_eq!(client.get_circle(&circle_id).payout_order, members);
+}
+
+#[test]
+fn test_shuffled_payout_order_is_immutable_after_start() {
+    let env = Env::default();
+    env.mock_all_auths();
+    seed_prng(&env, 3u8);
+
+    let (client, circle_id, _, _) = setup_full_circle(&env, 5);
+    client.start(&circle_id, &true);
+    let order = client.get_circle(&circle_id).payout_order;
+
+    assert_eq!(
+        client.try_start(&circle_id, &true),
+        Err(Ok(ContractError::AlreadyStarted))
+    );
+    assert_eq!(
+        client.try_start(&circle_id, &false),
+        Err(Ok(ContractError::AlreadyStarted))
+    );
+    assert_eq!(client.get_circle(&circle_id).payout_order, order);
+}
+
+#[test]
+fn test_circle_started_event_contains_final_payout_order() {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|ledger| ledger.timestamp = 42);
+    seed_prng(&env, 9u8);
+
+    let (client, circle_id, _, _) = setup_full_circle(&env, 4);
+    client.start(&circle_id, &true);
+    let order = client.get_circle(&circle_id).payout_order;
+
+    let last = env.events().all().last().unwrap();
+    assert_eq!(last.0, client.address);
+    assert_eq!(
+        last.1,
+        (symbol_short!("ajo"), symbol_short!("started"), circle_id).into_val(&env)
+    );
+    let payload: (u64, Vec<Address>) = last.2.into_val(&env);
+    assert_eq!(payload, (42u64, order));
+}
+
+#[test]
+fn test_shuffled_circle_pays_each_member_once_in_shuffled_order() {
+    let env = Env::default();
+    env.mock_all_auths();
+    seed_prng(&env, 11u8);
+
+    let (client, circle_id, members, token_address) = setup_full_circle(&env, 4);
+    let token_admin_client = token::StellarAssetClient::new(&env, &token_address);
+    let token_client = token::Client::new(&env, &token_address);
+    for m in members.iter() {
+        token_admin_client.mint(&m, &1_000);
+    }
+
+    client.start(&circle_id, &true);
+    let order = client.get_circle(&circle_id).payout_order;
+
+    for round in 0..members.len() {
+        for m in members.iter() {
+            client.contribute(&circle_id, &m);
+        }
+        let recipient = order.get(round).unwrap();
+        let before = token_client.balance(&recipient);
+        client.payout(&circle_id);
+        // Recipient contributed 100 this round already; pot is 4 * 100.
+        assert_eq!(token_client.balance(&recipient), before + 400);
+    }
+
+    assert_eq!(
+        client.get_circle(&circle_id).status,
+        CircleStatus::Completed
+    );
+    // Everyone paid in 4 * 100 and received 400 once: net zero.
+    for m in members.iter() {
+        assert_eq!(token_client.balance(&m), 1_000);
+    }
 }

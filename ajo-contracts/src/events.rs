@@ -1,4 +1,4 @@
-use soroban_sdk::{symbol_short, Address, Env};
+use soroban_sdk::{symbol_short, Address, Env, Vec};
 
 pub fn emit_circle_created(
     env: &Env,
@@ -21,10 +21,15 @@ pub fn emit_member_joined(env: &Env, circle_id: u64, member: &Address, member_co
     );
 }
 
-pub fn emit_circle_started(env: &Env, circle_id: u64, start_time: u64) {
+pub fn emit_circle_started(
+    env: &Env,
+    circle_id: u64,
+    start_time: u64,
+    payout_order: &Vec<Address>,
+) {
     env.events().publish(
         (symbol_short!("ajo"), symbol_short!("started"), circle_id),
-        start_time,
+        (start_time, payout_order.clone()),
     );
 }
 

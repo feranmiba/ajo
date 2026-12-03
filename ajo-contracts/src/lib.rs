@@ -16,6 +16,30 @@ use types::*;
 #[contract]
 pub struct AjoContract;
 
+/// Fisher-Yates shuffle of `items` in place, using the contract PRNG.
+///
+/// The Soroban PRNG is seeded by the network and is not secure against a
+/// validator or submitter who can choose when the transaction lands; it is
+/// meant to remove join-order bias, not to resist a motivated attacker.
+fn shuffle_in_place(env: &Env, items: &mut Vec<Address>) {
+    let len = items.len();
+    if len < 2 {
+        return;
+    }
+    let prng = env.prng();
+    let mut i = len - 1;
+    while i > 0 {
+        let j = prng.gen_range::<u64>(0..=(i as u64)) as u32;
+        if j != i {
+            let a = items.get_unchecked(i);
+            let b = items.get_unchecked(j);
+            items.set(i, b);
+            items.set(j, a);
+        }
+        i -= 1;
+    }
+}
+
 #[contractimpl]
 impl AjoContract {
     /// Creates a new savings circle and returns its assigned circle_id
@@ -105,8 +129,12 @@ impl AjoContract {
         Ok(())
     }
 
-    /// Starts the circle, locking membership and setting payout order
-    pub fn start(env: Env, circle_id: u64) -> Result<(), ContractError> {
+    /// Starts the circle, locking membership and setting payout order.
+    ///
+    /// When `shuffle` is true the payout order is a Fisher-Yates shuffle of the
+    /// member list seeded from the Soroban PRNG; otherwise it is the join order.
+    /// The order is fixed here, once, and never changes after the circle is Active.
+    pub fn start(env: Env, circle_id: u64, shuffle: bool) -> Result<(), ContractError> {
         let mut circle = get_circle(&env, circle_id).ok_or(ContractError::CircleNotFound)?;
 
         circle.admin.require_auth();
@@ -115,15 +143,23 @@ impl AjoContract {
             return Err(ContractError::AlreadyStarted);
         }
 
-        // Payout order defaults to join order
-        circle.payout_order = circle.members.clone();
+        let mut payout_order = circle.members.clone();
+        if shuffle {
+            shuffle_in_place(&env, &mut payout_order);
+        }
+        circle.payout_order = payout_order;
         circle.status = CircleStatus::Active;
         circle.current_round = 0;
         circle.round_start_time = env.ledger().timestamp();
 
         set_circle(&env, &circle);
 
-        events::emit_circle_started(&env, circle_id, circle.round_start_time);
+        events::emit_circle_started(
+            &env,
+            circle_id,
+            circle.round_start_time,
+            &circle.payout_order,
+        );
 
         Ok(())
     }

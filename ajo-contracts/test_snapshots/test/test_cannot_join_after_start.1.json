@@ -90,6 +90,9 @@
               "args": [
                 {
                   "u64": 1
+                },
+                {
+                  "bool": false
                 }
               ]
             }
@@ -1033,7 +1036,14 @@
               }
             ],
             "data": {
-              "u64": 1
+              "vec": [
+                {
+                  "u64": 1
+                },
+                {
+                  "bool": false
+                }
+              ]
             }
           }
         }
@@ -1059,7 +1069,21 @@
               }
             ],
             "data": {
-              "u64": 0
+              "vec": [
+                {
+                  "u64": 0
+                },
+                {
+                  "vec": [
+                    {
+                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM"
+                    },
+                    {
+                      "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4"
+                    }
+                  ]
+                }
+              ]
             }
           }
         }
